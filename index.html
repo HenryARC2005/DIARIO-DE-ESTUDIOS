@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diario de Estudio</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <main class="container">
+        <header>
+            <h1>📚 Diario de Estudio</h1>
+        </header>
+
+        <section class="streak-card">
+            <div class="streak-main">
+                <div class="streak-number" id="current-streak">0</div>
+                <div class="streak-label">Racha actual <span class="fire">🔥</span></div>
+            </div>
+
+            <div class="stats-row">
+                <div class="stat-chip">
+                    <div class="stat-value" id="best-streak">0</div>
+                    <div class="stat-label">Mejor racha <span class="stat-emoji">🏆</span></div>
+                </div>
+                <div class="stat-chip">
+                    <div class="stat-value" id="week-minutes">0</div>
+                    <div class="stat-label">Min/semana <span class="stat-emoji">⏱️</span></div>
+                </div>
+                <div class="stat-chip">
+                    <div class="stat-value" id="month-days">0</div>
+                    <div class="stat-label">Días/mes <span class="stat-emoji">📅</span></div>
+                </div>
+            </div>
+
+            <button type="button" class="btn btn-danger" id="clear-btn" disabled>Eliminar todo</button>
+        </section>
+
+        <section class="heatmap-section" aria-label="Mapa de calor de actividad">
+            <h2>Últimas 12 semanas</h2>
+
+            <div class="heatmap-legend" aria-label="Leyenda de intensidad">
+                <span class="legend-item"><span class="legend-swatch heat-0" aria-hidden="true"></span>Sin actividad</span>
+                <span class="legend-item"><span class="legend-swatch heat-1" aria-hidden="true"></span>Ligero (1–30 min)</span>
+                <span class="legend-item"><span class="legend-swatch heat-2" aria-hidden="true"></span>Moderado (31–60 min)</span>
+                <span class="legend-item"><span class="legend-swatch heat-3" aria-hidden="true"></span>Intenso (61–120 min)</span>
+                <span class="legend-item"><span class="legend-swatch heat-4" aria-hidden="true"></span>Muy intenso (121+ min)</span>
+            </div>
+
+            <div class="heatmap-grid" id="heatmap-grid" role="group" aria-label="Actividad de estudio de las últimas 12 semanas"></div>
+            <div class="heatmap-tooltip" id="heatmap-tooltip" role="tooltip" hidden></div>
+            <p class="heatmap-warning" id="heatmap-warning" hidden>
+                ⚠️ Tu navegador no permite guardar datos (localStorage), así que el mapa no puede mostrar tu actividad. Prueba con otro navegador o sal del modo incógnito.
+            </p>
+        </section>
+
+        <section class="form-section">
+            <h2>Nueva sesión</h2>
+            <form id="session-form">
+                <div class="form-group">
+                    <label for="date">Fecha</label>
+                    <input type="text" id="date" name="date" readonly>
+                </div>
+
+                <div class="form-group">
+                    <label for="topic">Tema *</label>
+                    <input type="text" id="topic" name="topic" placeholder="Ej: JavaScript, React, Algoritmos..." required maxlength="100">
+                </div>
+
+                <div class="form-group">
+                    <label for="minutes">Minutos *</label>
+                    <input type="number" id="minutes" name="minutes" min="1" placeholder="Ej: 45" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Guardar sesión</button>
+            </form>
+        </section>
+
+        <section class="sessions-section">
+            <div class="sessions-header">
+                <h2>Historial</h2>
+                <span class="session-count" id="session-count">0 sesiones</span>
+            </div>
+            <ul id="sessions-list" class="sessions-list">
+                <!-- Las sesiones se insertan aquí dinámicamente -->
+            </ul>
+            <p id="empty-message" class="empty-message">Aún no hay sesiones registradas.</p>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
