@@ -8,9 +8,78 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <main class="container">
+    <!-- Spec 004, RF-6: sin sesión iniciada solo se ve esta pantalla.
+         T4 (initViews) alterna #access-screen / #app-content. -->
+    <section id="access-screen" class="access-screen" hidden>
+        <h1 class="access-title">📚 Diario de Estudio</h1>
+
+        <div class="access-card">
+            <p class="access-lead">Crea tu cuenta con un PIN de 4 dígitos y guarda tu historial solo para ti.</p>
+
+            <form id="register-form" class="access-form" novalidate>
+                <h2>Registrarse</h2>
+                <div class="form-group">
+                    <label for="register-name">Nombre</label>
+                    <input type="text" id="register-name" maxlength="30" autocomplete="off"
+                        placeholder="Ej: Ana" aria-describedby="register-name-error">
+                    <p class="field-error" id="register-name-error" role="alert"></p>
+                </div>
+                <div class="form-group">
+                    <label for="register-pin">PIN de 4 dígitos</label>
+                    <input type="password" id="register-pin" maxlength="4" inputmode="numeric"
+                        autocomplete="off" placeholder="••••" aria-describedby="register-pin-error">
+                    <p class="field-error" id="register-pin-error" role="alert"></p>
+                </div>
+                <p class="field-error" id="register-error" role="alert"></p>
+                <button type="submit" class="btn btn-primary">Crear cuenta</button>
+            </form>
+
+            <form id="login-form" class="access-form" novalidate>
+                <h2>Iniciar sesión</h2>
+                <div class="form-group">
+                    <label for="login-name">Nombre</label>
+                    <input type="text" id="login-name" maxlength="30" autocomplete="off"
+                        placeholder="Tu nombre" aria-describedby="login-error">
+                </div>
+                <div class="form-group">
+                    <label for="login-pin">PIN de 4 dígitos</label>
+                    <input type="password" id="login-pin" maxlength="4" inputmode="numeric"
+                        autocomplete="off" placeholder="••••" aria-describedby="login-error">
+                </div>
+                <p class="field-error" id="login-error" role="alert"></p>
+                <button type="submit" class="btn btn-primary">Entrar</button>
+            </form>
+
+            <form id="reset-form" class="access-form" novalidate>
+                <h2>¿Olvidaste tu PIN?</h2>
+                <p class="access-note">Elimina tu cuenta y todos sus datos escribiendo su nombre y la frase de confirmación.</p>
+                <div class="form-group">
+                    <label for="reset-name">Nombre de la cuenta</label>
+                    <input type="text" id="reset-name" maxlength="30" autocomplete="off"
+                        placeholder="Ej: Ana" aria-describedby="reset-name-error">
+                    <p class="field-error" id="reset-name-error" role="alert"></p>
+                </div>
+                <div class="form-group">
+                    <label for="reset-phrase">Frase de confirmación</label>
+                    <input type="text" id="reset-phrase" autocomplete="off"
+                        aria-describedby="reset-phrase-hint reset-phrase-error">
+                    <p class="access-hint" id="reset-phrase-hint">Frase exacta: <code>ELIMINAR MI CUENTA</code></p>
+                    <p class="field-error" id="reset-phrase-error" role="alert"></p>
+                </div>
+                <p class="field-error" id="reset-error" role="alert"></p>
+                <p class="field-ok" id="reset-ok" role="alert"></p>
+                <button type="submit" class="btn btn-danger">Eliminar cuenta</button>
+            </form>
+        </div>
+    </section>
+
+    <main class="container" id="app-content" hidden>
         <header>
             <h1>📚 Diario de Estudio</h1>
+            <div class="session-bar">
+                <span id="account-name"></span>
+                <button type="button" class="btn btn-logout" id="logout-btn">Cerrar sesión</button>
+            </div>
         </header>
 
         <section class="streak-card">

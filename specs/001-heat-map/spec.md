@@ -72,7 +72,7 @@ Los cuadros interactivos son elementos `<button>` nativos (rol `button` y foco/`
 | Año bisiesto (29 feb) | `formatDateLocal`/`parseDateLocal` manejan 29 feb nativamente |
 | Cambio DST (horario verano/invierno) | `new Date()` y `setDate` manejan DST nativamente; rango usa fechas locales |
 | Cambio de zona horaria del usuario | `getTodayLocal()` usa zona local actual; próxima actualización recalcula |
-| Datos corruptos en localStorage | `loadSessions()` filtra sesiones inválidas (date inválido, minutes ≤ 0, topic vacío); log warning en consola |
+| Datos corruptos en localStorage | `loadSessions()` filtra sesiones inválidas (date inválido, minutes ≤ 0, topic vacío); log warning en consola *(función retirada en la spec 004, 19/12/2026: sin llamadores desde que el historial vive por cuenta; el filtrado lo hace `isValidSession` en `calculateHeatMapData` y la clave antigua ya no se consulta — RF-12)* |
 | Múltiples sesiones mismo día | Se suman minutos de todas las sesiones del día antes de asignar nivel |
 | Semanas parciales en bordes | Grid siempre 12×7 = 84 celdas; semanas calendario completas (lunes–domingo) |
 | Accesibilidad teclado | Cuadros `<button>` nativos con `aria-label`, focus visible ámbar, Enter/Space abre tooltip, Escape cierra |

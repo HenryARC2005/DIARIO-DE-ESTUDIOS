@@ -1,6 +1,8 @@
 // Diario de Estudio - Lógica principal
 
-const STORAGE_KEY = 'diario-estudio-sesiones';
+// Nota (spec 004): la clave antigua `diario-estudio-sesiones` ya no tiene
+// representación en el código (RF-12) — las funciones loadSessions/saveSessions
+// que la usaban fueron retiradas en T8 al quedar sin llamadores.
 
 // Solo inicializar DOM si estamos en navegador (no en Node.js para tests)
 let form, dateInput, topicInput, minutesInput, currentStreakDisplay, bestStreakDisplay, weekMinutesDisplay, monthDaysDisplay, sessionsList, emptyMessage, clearBtn, sessionCountDisplay, heatmapGrid, heatmapTooltip, heatmapWarning;
@@ -147,41 +149,6 @@ function isValidSession(session) {
     if (typeof session.minutes !== 'number' || session.minutes <= 0) return false;
     if (!session.topic || typeof session.topic !== 'string' || session.topic.trim() === '') return false;
     return true;
-}
-
-// Cargar sesiones de localStorage
-function loadSessions() {
-    let data;
-    try {
-        data = localStorage.getItem(STORAGE_KEY);
-    } catch (e) {
-        // Navegador sin localStorage (modo incógnito, políticas, etc.)
-        console.warn('localStorage no disponible:', e.name);
-        return [];
-    }
-    if (!data) return [];
-    try {
-        const parsed = JSON.parse(data);
-        if (!Array.isArray(parsed)) return [];
-        const valid = parsed.filter(isValidSession);
-        if (valid.length !== parsed.length) {
-            console.warn(`Sesión inválida descartada: ${parsed.length - valid.length} de ${parsed.length}`);
-        }
-        return valid;
-    } catch (e) {
-        console.warn('Error parseando localStorage:', e);
-        return [];
-    }
-}
-
-// Guardar sesiones en localStorage
-function saveSessions(sessions) {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-    } catch (e) {
-        // Sin storage no se puede persistir: la app sigue funcionando en memoria
-        console.warn('No se pudo guardar en localStorage:', e.name);
-    }
 }
 
 // Comprueba si el navegador permite usar localStorage
@@ -668,7 +635,7 @@ function paintCounter(key, el, newValue, action) {
 function updateUI() {
     if (typeof window === 'undefined') return;
     const action = pendingAction; // se captura UNA vez: mismo disparo para los 4 números
-    const sessions = loadSessions();
+    const sessions = getVisibleSessions(); // las de la cuenta activa, nunca la clave vieja (RF-9, RF-12)
     const today = getTodayLocal(); // cache: un solo new Date() por ciclo
     paintStreak(calculateStreak(sessions, today), action); // racha con animación (spec 002)
     paintCounter('best', bestStreakDisplay, calculateBestStreak(sessions, today), action);
@@ -690,19 +657,20 @@ function updateUI() {
     pendingAction = 'refresh'; // el disparo se consume: cada acción anima 1 sola vez (RF-11)
 }
 
-// Borrar todas las sesiones
+// Borrar todas las sesiones de la cuenta activa (RF-10)
 function clearAll() {
     if (typeof window === 'undefined') return;
     if (!confirm('¿Borrar todas las sesiones? Esta acción no se puede deshacer.')) {
         return;
     }
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-    } catch (e) {
-        console.warn('localStorage no disponible:', e.name);
+    // SOLO la cuenta activa; jamás se toca la clave vieja (RF-10, RF-12)
+    const cuentas = clearAccountData(loadAccounts(), loadActiveAccount());
+    if (!saveAccounts(cuentas)) {
+        console.warn('No se pudieron borrar las sesiones: almacenamiento no disponible.');
+        return;
     }
     pendingAction = 'reset'; // RF-3: "Eliminar todo" deja la racha en 0 con pop
-    updateUI();
+    updateUI(); // la cuenta activa ya está vacía → racha, chips y heatmap a cero
     // Resetear formulario (fecha se queda en hoy)
     topicInput.value = '';
     minutesInput.value = '';
@@ -719,22 +687,28 @@ if (typeof window !== 'undefined') {
     form.addEventListener('submit', (e) => {
         e.preventDefault();
 
-        const date = getTodayLocal(); // Siempre hoy
         const topic = topicInput.value.trim();
         const minutes = parseInt(minutesInput.value, 10);
 
         if (!topic || minutes <= 0) return;
 
-        const sessions = loadSessions();
-        const newSession = {
-            id: Date.now(), // ID único simple
-            date,
-            topic,
-            minutes
-        };
-
-        sessions.push(newSession);
-        saveSessions(sessions);
+        const hoy = getTodayLocal(); // Siempre hoy (local)
+        const res = addSessionToAccount(
+            loadAccounts(),
+            loadActiveAccount(),
+            { id: Date.now(), date: hoy, topic, minutes }, // ID único simple
+            hoy
+        );
+        // Sin sesión activa o sesión inválida: no se guarda nada (RF-9)
+        if (!res.ok) {
+            console.warn('Sesión no guardada:', res.error);
+            return;
+        }
+        // Escritura fallida: no se simula el éxito; el formulario queda para reintentar
+        if (!saveAccounts(res.cuentas)) {
+            console.warn('No se pudo guardar la sesión: almacenamiento no disponible.');
+            return;
+        }
 
         // Resetear formulario (mantener la fecha por si quiere añadir más del mismo día)
         topicInput.value = '';
@@ -742,14 +716,410 @@ if (typeof window !== 'undefined') {
         topicInput.focus();
 
         pendingAction = 'save'; // RF-1: solo el guardado puede animar un incremento
+        updateUI(); // pinta las sesiones de la cuenta activa (RF-9)
+    });
+}
+
+// ── Cuentas (spec 004): identidad y validación ──
+
+// Nombre canónico para comparar: sin espacios exteriores ni mayúsculas (RF-3)
+function normalizeName(name) {
+    return name.trim().toLowerCase();
+}
+
+// Nombre válido: no vacío tras trim, ≤ 30 caracteres y solo letras
+// (con tilde/ñ), números, espacios y los caracteres ._ - (RF-2)
+function isValidName(name) {
+    const limpio = name.trim();
+    if (limpio.length === 0 || limpio.length > 30) {
+        return false;
+    }
+    return /^[A-Za-zÀ-ÿ0-9 ._\-]+$/.test(limpio);
+}
+
+// PIN válido: exactamente 4 dígitos numéricos (RF-2)
+function isValidPin(pin) {
+    return /^\d{4}$/.test(pin);
+}
+
+// Busca una cuenta por nombre normalizado; devuelve null si no existe (RF-3)
+function findAccount(cuentas, name) {
+    const normalizado = normalizeName(name);
+    const encontrada = cuentas.find((cuenta) => normalizeName(cuenta.name) === normalizado);
+    return encontrada || null;
+}
+
+// Crea una cuenta validando nombre, PIN y unicidad (RF-1, RF-2, RF-3).
+// Devuelve { ok, cuentas, error }: en fallo, `cuentas` es el array intacto
+// recibido; en éxito, un array nuevo con la cuenta añadida (sessions vacía).
+function registerAccount(cuentas, name, pin) {
+    if (!isValidName(name)) {
+        return { ok: false, cuentas, error: 'Escribe un nombre válido.' };
+    }
+    if (!isValidPin(pin)) {
+        return { ok: false, cuentas, error: 'El PIN debe tener 4 dígitos.' };
+    }
+    if (findAccount(cuentas, name)) {
+        return { ok: false, cuentas, error: 'Ese nombre ya está en uso.' };
+    }
+    const nuevaCuenta = { name: name.trim(), pin, sessions: [] };
+    return { ok: true, cuentas: [...cuentas, nuevaCuenta], error: null };
+}
+
+// Inicia sesión con nombre y PIN. El error es único e idéntico para
+// «nombre inexistente» y «PIN incorrecto»: no revela cuál de los dos
+// datos es el incorrecto (RF-4, RF-5).
+function login(cuentas, name, pin) {
+    const cuenta = findAccount(cuentas, name);
+    if (!cuenta || cuenta.pin !== pin) {
+        return { ok: false, nombre: null, error: 'Nombre o PIN incorrectos.' };
+    }
+    return { ok: true, nombre: normalizeName(cuenta.name), error: null };
+}
+
+// Decide la vista inicial según la sesión persistida: sin sesión activa,
+// con una clave activa que ya no corresponde a ninguna cuenta, o con una
+// cuenta válida (RF-6, RF-7, RF-8). Devuelve el nombre tal cual se registró.
+function resolveSession(cuentas, activa) {
+    if (typeof activa !== 'string' || activa.trim() === '') {
+        return { estado: 'acceso', nombre: null };
+    }
+    const cuenta = findAccount(cuentas, activa);
+    if (!cuenta) {
+        return { estado: 'acceso', nombre: null };
+    }
+    return { estado: 'app', nombre: cuenta.name };
+}
+
+// Añade una sesión a la cuenta activa sin tocar a las demás (RF-9).
+// Fechas SOLO por parámetro (principio 3): 'hoy' lo pasa el llamador y
+// sirve para rechazar fechas futuras. Devuelve { ok, cuentas, error }:
+// en fallo, `cuentas` es el array intacto recibido.
+function addSessionToAccount(cuentas, nombreActivo, sesion, hoy) {
+    const cuenta = nombreActivo ? findAccount(cuentas, nombreActivo) : null;
+    if (!cuenta) {
+        return { ok: false, cuentas, error: 'No hay sesión iniciada.' };
+    }
+    if (!isValidSession(sesion)) {
+        return { ok: false, cuentas, error: 'La sesión no es válida.' };
+    }
+    if (sesion.date > hoy) {
+        return { ok: false, cuentas, error: 'La fecha no puede ser futura.' };
+    }
+    // Solo se sustituye el objeto de la cuenta activa; el resto queda con
+    // la MISMA referencia (byte idéntico) y el array original no se muta
+    const sesionesPrevias = Array.isArray(cuenta.sessions) ? cuenta.sessions : [];
+    const cuentasNuevas = cuentas.map((c) =>
+        c === cuenta ? { ...c, sessions: [...sesionesPrevias, sesion] } : c
+    );
+    return { ok: true, cuentas: cuentasNuevas, error: null };
+}
+
+// Vacía las sesiones de la cuenta activa sin tocar a las demás (RF-10).
+// Nunca hace `removeItem` de la clave vieja (RF-12). Devuelve un array
+// nuevo; si no hay cuenta activa válida, devuelve el recibido intacto.
+function clearAccountData(cuentas, nombreActivo) {
+    const cuenta = nombreActivo ? findAccount(cuentas, nombreActivo) : null;
+    if (!cuenta) {
+        return cuentas;
+    }
+    return cuentas.map((c) =>
+        c === cuenta ? { ...c, sessions: [] } : c
+    );
+}
+
+// Frase exacta de confirmación para eliminar una cuenta (RF-11, decisión 6
+// del plan): sensible a mayúsculas; el trim() se aplica solo en los extremos.
+const FRASE_ELIMINAR = 'ELIMINAR MI CUENTA';
+
+// Elimina la cuenta con ese nombre SOLO si la frase es exacta (RF-11).
+// Frase errónea → «La frase no coincide…» (campo 'frase'); nombre
+// inexistente → «No hay ninguna cuenta…» (campo 'nombre'); en cualquier
+// fallo, CERO cambios (misma referencia). Inmutable: devuelve un array
+// nuevo sin la cuenta eliminada.
+function resetAccount(cuentas, name, frase, fraseEsperada) {
+    if (typeof frase !== 'string' || frase.trim() !== fraseEsperada) {
+        return {
+            ok: false, cuentas, campo: 'frase',
+            error: 'La frase no coincide. No se ha borrado nada.'
+        };
+    }
+    const cuenta = findAccount(cuentas, name);
+    if (!cuenta) {
+        return {
+            ok: false, cuentas, campo: 'nombre',
+            error: 'No hay ninguna cuenta con ese nombre.'
+        };
+    }
+    return { ok: true, cuentas: cuentas.filter((c) => c !== cuenta), campo: null, error: null };
+}
+
+// ── Capa de almacenamiento de cuentas (spec 004) ──
+// Claves nuevas y fijas (constitución §5). La clave antigua
+// 'diario-estudio-sesiones' NO se lee ni se borra jamás (RF-12).
+const ACCOUNTS_KEY = 'diario-estudio-cuentas';
+const ACTIVE_KEY = 'diario-estudio-activa';
+
+// Lee las cuentas; ante cualquier fallo (sin storage, JSON corrupto)
+// devuelve []. Nunca lanza (constitución §5).
+function loadAccounts() {
+    try {
+        const crudo = localStorage.getItem(ACCOUNTS_KEY);
+        if (!crudo) {
+            return [];
+        }
+        const cuentas = JSON.parse(crudo);
+        return Array.isArray(cuentas) ? cuentas : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+// Guarda el array de cuentas; true si se escribió, false si falló.
+function saveAccounts(cuentas) {
+    try {
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(cuentas));
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+// Nombre de la cuenta con sesión iniciada, o null (sin sesión, vacío o fallo).
+function loadActiveAccount() {
+    try {
+        const valor = localStorage.getItem(ACTIVE_KEY);
+        return typeof valor === 'string' && valor.trim() !== '' ? valor : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+// Persiste la sesión iniciada; true si se escribió, false si falló.
+function saveActiveAccount(nombre) {
+    try {
+        localStorage.setItem(ACTIVE_KEY, nombre);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+// Cierra la sesión; true aunque no hubiera nada que borrar (idempotente).
+function clearActiveAccount() {
+    try {
+        localStorage.removeItem(ACTIVE_KEY);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+// Arranque de vistas (RF-6, RF-7, RF-12): sin sesión → pantalla de acceso;
+// con sesión válida → app. Pinta el nombre de la cuenta activa en la
+// cabecera y lo vacía al cerrar sesión (RF-8). Si la estructura de la
+// pantalla de acceso aún no existe en el HTML (llega en T5), no cambia nada.
+function initViews() {
+    const pantallaAcceso = document.getElementById('access-screen');
+    const contenidoApp = document.getElementById('app-content');
+    if (!pantallaAcceso || !contenidoApp) {
+        return;
+    }
+    const vista = resolveSession(loadAccounts(), loadActiveAccount());
+    const enAcceso = vista.estado === 'acceso';
+    pantallaAcceso.hidden = !enAcceso;
+    contenidoApp.hidden = enAcceso;
+    const nombreEl = document.getElementById('account-name');
+    if (nombreEl) {
+        nombreEl.textContent = enAcceso ? '' : (vista.nombre || '');
+    }
+}
+
+// ── Cableado de los formularios de acceso (spec 004, T6) ──
+
+// Sesiones que se muestran en la app: las de la cuenta activa; sin sesión
+// iniciada o sin esa cuenta, lista vacía. La clave antigua jamás se consulta
+// (RF-9, RF-12).
+function getVisibleSessions() {
+    const activa = loadActiveAccount();
+    if (!activa) return [];
+    const cuenta = findAccount(loadAccounts(), activa);
+    if (!cuenta || !Array.isArray(cuenta.sessions)) return [];
+    return cuenta.sessions;
+}
+
+// Resultado del envío del formulario de registro (RF-1, RF-2, RF-3).
+// Es puro: no toca el DOM ni localStorage; la persistencia entra por el
+// parámetro `guardar` que inyecta el handler, así se testea sin tocar el
+// almacén del usuario (plan, decisión 9).
+function processRegister(cuentas, nombre, pin, guardar) {
+    const errores = {
+        nombre: isValidName(nombre) ? null : 'Escribe un nombre válido.',
+        pin: isValidPin(pin) ? null : 'El PIN debe tener 4 dígitos.',
+        formulario: null
+    };
+    // Un mensaje por campo incorrecto: pueden mostrarse a la vez (RF-2)
+    if (errores.nombre || errores.pin) {
+        return { ok: false, errores, activa: null };
+    }
+    const res = registerAccount(cuentas, nombre, pin);
+    if (!res.ok) {
+        errores.nombre = res.error; // el duplicado se señala bajo el nombre (RF-3)
+        return { ok: false, errores, activa: null };
+    }
+    const activa = normalizeName(nombre);
+    if (!guardar(res.cuentas, activa)) {
+        // Almacenamiento no disponible: no se simula el éxito (RF-1)
+        errores.formulario = 'No se pudo guardar la cuenta. Comprueba el almacenamiento del navegador.';
+        return { ok: false, errores, activa: null };
+    }
+    return { ok: true, errores, activa };
+}
+
+// Resultado del envío del formulario de acceso (RF-4, RF-5). El fallo es un
+// único mensaje de formulario (no por campo) que no revela cuál de los dos
+// datos es el incorrecto.
+function processLogin(cuentas, nombre, pin, guardarActiva) {
+    const errores = { nombre: null, pin: null, formulario: null };
+    const res = login(cuentas, nombre, pin);
+    if (!res.ok) {
+        errores.formulario = res.error; // «Nombre o PIN incorrectos.» (RF-5)
+        return { ok: false, errores, activa: null };
+    }
+    if (!guardarActiva(res.nombre)) {
+        // Almacenamiento no disponible: no se simula el éxito (RF-4)
+        errores.formulario = 'No se pudo iniciar sesión. Comprueba el almacenamiento del navegador.';
+        return { ok: false, errores, activa: null };
+    }
+    return { ok: true, errores, activa: res.nombre };
+}
+
+// Resultado del envío del formulario de eliminación (RF-11). Sigue el mismo
+// patrón que processRegister/processLogin: pura, sin tocar el DOM ni
+// localStorage; la escritura entra por el parámetro `guardar`.
+// Devuelve `error` (mensaje único) y `errores` para pintar por campo:
+// frase errónea → bajo la frase; nombre inexistente → bajo el nombre;
+// si la escritura falla, no se simula el éxito (constitución §5).
+function processReset(cuentas, nombre, frase, guardar) {
+    const errores = { nombre: null, frase: null, formulario: null };
+    const res = resetAccount(cuentas, nombre, frase, FRASE_ELIMINAR);
+    if (!res.ok) {
+        if (res.campo === 'frase') errores.frase = res.error;
+        else errores.nombre = res.error;
+        return { ok: false, error: res.error, errores, cuentas };
+    }
+    if (!guardar(res.cuentas)) {
+        // Escritura que falla: sin éxito aparente (RF-1, RF-4)
+        const error = 'No se pudo eliminar la cuenta. Comprueba el almacenamiento del navegador.';
+        errores.formulario = error;
+        return { ok: false, error, errores, cuentas };
+    }
+    return { ok: true, error: null, errores, cuentas: res.cuentas };
+}
+
+// Pinta (o vacía) los mensajes de un formulario: uno por campo + uno general.
+// Cada hueco se pinta solo si existe en el HTML: el formulario de acceso usa
+// solo el mensaje general porque el error de login es único (RF-5) y el de
+// registro no tiene campo de frase.
+function paintAccessErrors(prefijo, errores) {
+    const pintar = (id, texto) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = texto || '';
+    };
+    pintar(`${prefijo}-name-error`, errores.nombre);
+    pintar(`${prefijo}-pin-error`, errores.pin);
+    pintar(`${prefijo}-phrase-error`, errores.frase);
+    pintar(`${prefijo}-error`, errores.formulario);
+}
+
+if (typeof window !== 'undefined') {
+    const registerForm = document.getElementById('register-form');
+    const loginForm = document.getElementById('login-form');
+    const registerNameInput = document.getElementById('register-name');
+    const registerPinInput = document.getElementById('register-pin');
+    const loginNameInput = document.getElementById('login-name');
+    const loginPinInput = document.getElementById('login-pin');
+
+    registerForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const resultado = processRegister(
+            loadAccounts(),
+            registerNameInput.value,
+            registerPinInput.value,
+            // Crea la cuenta y deja la sesión iniciada; si falla cualquiera de
+            // las dos escrituras, se muestra el error y no se entra (RF-1)
+            (cuentas, activa) => saveAccounts(cuentas) && saveActiveAccount(activa)
+        );
+        paintAccessErrors('register', resultado.errores);
+        if (!resultado.ok) return;
+        // Éxito: se limpia el PIN de la pantalla y se entra directo a la app
+        registerNameInput.value = '';
+        registerPinInput.value = '';
+        initViews();
         updateUI();
     });
+
+    loginForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const resultado = processLogin(
+            loadAccounts(),
+            loginNameInput.value,
+            loginPinInput.value,
+            (activa) => saveActiveAccount(activa)
+        );
+        paintAccessErrors('login', resultado.errores);
+        if (!resultado.ok) return;
+        // Éxito: se limpia el PIN de la pantalla y se entra directo a la app
+        loginNameInput.value = '';
+        loginPinInput.value = '';
+        initViews();
+        updateUI();
+    });
+
+    // ── Cerrar sesión (RF-8, T9): solo se borra la sesión activa; las
+    // cuentas y sus datos quedan intactos ──
+    const logoutBtn = document.getElementById('logout-btn');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', () => {
+            clearActiveAccount();
+            initViews();
+        });
+    }
+
+    // ── Eliminar cuenta con frase exacta (RF-11, T9) ──
+    const resetForm = document.getElementById('reset-form');
+    const resetNameInput = document.getElementById('reset-name');
+    const resetPhraseInput = document.getElementById('reset-phrase');
+    const resetOk = document.getElementById('reset-ok');
+    if (resetForm) {
+        resetForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (resetOk) resetOk.textContent = '';
+            const resultado = processReset(
+                loadAccounts(),
+                resetNameInput.value,
+                resetPhraseInput.value,
+                // Si la escritura falla no se simula el éxito (constitución §5)
+                (cuentas) => saveAccounts(cuentas)
+            );
+            paintAccessErrors('reset', resultado.errores);
+            if (!resultado.ok) return;
+            // Éxito: se limpia el formulario, se cierra la sesión si era la
+            // cuenta activa y se avisa (el nombre queda libre para reusarse)
+            resetNameInput.value = '';
+            resetPhraseInput.value = '';
+            clearActiveAccount();
+            initViews();
+            if (resetOk) resetOk.textContent = 'Cuenta eliminada.';
+        });
+    }
 }
 
 // Inicializar solo en navegador
 if (typeof window !== 'undefined') {
     initDateDisplay();
     initHeatmapInteractions();
+    initViews();
     updateUI();
 }
 
@@ -770,8 +1140,26 @@ if (typeof module !== 'undefined' && module.exports) {
         calculateBestStreak,
         getStreakAnimation,
         getCounterAnimation,
-        loadSessions,
-        saveSessions,
+        normalizeName,
+        isValidName,
+        isValidPin,
+        findAccount,
+        registerAccount,
+        login,
+        resolveSession,
+        loadAccounts,
+        saveAccounts,
+        loadActiveAccount,
+        saveActiveAccount,
+        clearActiveAccount,
+        processRegister,
+        processLogin,
+        addSessionToAccount,
+        clearAccountData,
+        resetAccount,
+        processReset,
+        FRASE_ELIMINAR,
+        paintAccessErrors,
         isStorageAvailable
     };
 }

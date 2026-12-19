@@ -81,6 +81,37 @@ h1::after {
     border-radius: 2px;
 }
 
+/* Barra de sesión (RF-8): nombre de la cuenta activa + «Cerrar sesión».
+   El botón no hereda el ancho 100% de .btn (va junto al nombre) */
+.session-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+#account-name {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.875rem;
+    color: var(--accent);
+}
+
+.btn-logout {
+    width: auto;
+    padding: 0.5rem 1rem;
+    font-size: 0.75rem;
+    background: transparent;
+    border: 1px solid var(--card-border);
+    color: var(--fg-muted);
+}
+
+.btn-logout:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
 /* ===== STREAK HERO ===== */
 .streak-card {
     background: var(--bg-elevated);
@@ -712,4 +743,120 @@ h1::after {
         border: 1px solid #ccc;
         box-shadow: none;
     }
+}
+
+/* ===== PANTALLA DE ACCESO (spec 004, T5) ===== */
+/* Regla global: main.container usa display:flex, que vencería al atributo
+   hidden del navegador; sin esto la app no llegaría a ocultarse (RF-6). */
+[hidden] {
+    display: none !important;
+}
+
+.access-screen {
+    max-width: var(--max-width);
+    margin: 0 auto;
+}
+
+.access-title {
+    text-align: center;
+    margin-bottom: calc(var(--spacing) * 1.5);
+}
+
+.access-card {
+    position: relative;
+    overflow: hidden;
+    background: var(--bg-elevated);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    padding: calc(var(--spacing) * 1.75) var(--spacing) var(--spacing);
+}
+
+/* Mismo remate ámbar que la tarjeta de racha: misma identidad visual */
+.access-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120%;
+    height: 4px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.6;
+}
+
+.access-lead {
+    font-size: 0.9375rem;
+    color: var(--fg-muted);
+    line-height: 1.55;
+    margin-bottom: calc(var(--spacing) * 1.5);
+}
+
+/* Los tres formularios van en una sola tarjeta, separados por filetes */
+.access-form + .access-form {
+    border-top: 1px solid var(--card-border);
+    margin-top: calc(var(--spacing) * 1.25);
+    padding-top: calc(var(--spacing) * 1.25);
+}
+
+.access-form h2 {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: var(--spacing);
+}
+
+.access-note {
+    font-size: 0.8125rem;
+    color: var(--fg-muted);
+    line-height: 1.5;
+    margin: calc(var(--spacing) * -0.5) 0 var(--spacing);
+}
+
+.access-hint {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+    margin-top: 0.4rem;
+}
+
+.access-hint code {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.75rem;
+    color: var(--accent);
+    background: rgba(251, 191, 36, 0.1);
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    letter-spacing: 0.04em;
+}
+
+/* Mensaje por campo: espacio reservado para que el error no salte el
+   formulario al aparecer (role="alert" en el HTML) */
+.field-error {
+    min-height: 1.15rem;
+    margin-top: 0.35rem;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: #f87171;
+}
+
+/* Aviso de éxito («Cuenta eliminada.») con el mismo espacio reservado */
+.field-ok {
+    min-height: 1.15rem;
+    margin-top: 0.35rem;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: #4ade80;
+}
+
+/* El PIN en mono: mismo criterio de "dato" que racha y chips */
+#register-pin,
+#login-pin,
+#reset-phrase {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+#register-pin,
+#login-pin {
+    letter-spacing: 0.4em;
 }
