@@ -12,7 +12,7 @@ since spec 004 the app ships **accounts with a 4-digit PIN**: sign-up, sign-in,
 existed is never read nor handed over to anyone.
 
 ## 📸 Video Demo
-- (`<URL HERE>`)
+- (`https://www.youtube.com/watch?v=PucvjBWvW5Q`)
 
 ## ✨ Features
 
